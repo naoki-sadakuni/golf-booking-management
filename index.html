@@ -123,6 +123,7 @@
   }
   .status-tag.status-mikakutei { background: #e0a300; }
   .status-tag.status-chusenmachi { background: #c77b00; }
+  .status-tag.status-cancelwait { background: #c0392b; }
   .course-tag {
     display: inline-block;
     font-size: 12px;
@@ -946,7 +947,12 @@
           <option value="確定" selected>確定</option>
           <option value="未予約">未予約</option>
           <option value="抽選待">抽選待</option>
+          <option value="キャンセル待ち">キャンセル待ち</option>
         </select>
+      </div>
+      <div class="full-width course-gate" id="waitlistTimeNoteWrap" style="display:none;">
+        <label for="waitlistTimeNote">希望時間帯（任意）</label>
+        <input type="text" id="waitlistTimeNote" placeholder="例: 7時台 / 7:00〜8:30">
       </div>
       <div class="full-width course-gate" id="bookingReminderInfoWrap" style="display:none;"></div>
       <div class="full-width course-gate">
@@ -1133,6 +1139,7 @@ function updatePacificTimeOptions() {
 const startNineOtherOption = document.getElementById("startNineOtherOption");
 const reservationStatusSelect = document.getElementById("reservationStatus");
 const bookingReminderInfoWrap = document.getElementById("bookingReminderInfoWrap");
+const waitlistTimeNoteWrap = document.getElementById("waitlistTimeNoteWrap");
 
 const PACIFIC_CLUB_NAME = "太平洋クラブ";
 const YOKOHAMA_CC_NAME = "横浜CC";
@@ -1202,22 +1209,32 @@ function computeBookingReminders(course, playDateStr, competition, courseName) {
 }
 
 // 横浜CCのみ抽選待を選択肢に含める（抽選による予約枠があるのは横浜CCのみのため）。
-// それ以外のゴルフ場では 未予約／確定 の2択にする。
+// キャンセル待ちはどのゴルフ場でも起こり得るため、常に選択肢に含める。
 function updateReservationStatusOptions() {
   const isYokohama = courseSelect.value === YOKOHAMA_CC_NAME;
   const currentValue = reservationStatusSelect.value;
   reservationStatusSelect.innerHTML = isYokohama
-    ? '<option value="確定">確定</option><option value="未予約">未予約</option><option value="抽選待">抽選待</option>'
-    : '<option value="確定">確定</option><option value="未予約">未予約</option>';
+    ? '<option value="確定">確定</option><option value="未予約">未予約</option><option value="抽選待">抽選待</option><option value="キャンセル待ち">キャンセル待ち</option>'
+    : '<option value="確定">確定</option><option value="未予約">未予約</option><option value="キャンセル待ち">キャンセル待ち</option>';
   const availableValues = Array.from(reservationStatusSelect.options).map(o => o.value);
   reservationStatusSelect.value = availableValues.includes(currentValue) ? currentValue : "確定";
+  updateWaitlistTimeNoteUI();
+}
+
+// キャンセル待ちを選択したときだけ、自由記述の「希望時間帯」欄を表示する。
+// 実際のキャンセル待ちは「7時台」「7時〜8時半」のような幅のある希望が多く、
+// 決まった時刻の選択式（スタート時間欄）には収まらないため、別枠のテキスト欄にする。
+function updateWaitlistTimeNoteUI() {
+  waitlistTimeNoteWrap.style.display = reservationStatusSelect.value === "キャンセル待ち" ? "block" : "none";
 }
 
 function updateBookingReminderInfoUI() {
   const status = reservationStatusSelect.value;
   const playDateStr = document.getElementById("playDate").value;
   const course = getCourseValue();
-  if (status === "確定" || !playDateStr) {
+  // キャンセル待ちは既に申込・順番待ち手続きが済んでいる前提のため、
+  // 「予約開始日」リマインダーの対象からは除外する。
+  if (status === "確定" || status === "キャンセル待ち" || !playDateStr) {
     bookingReminderInfoWrap.style.display = "none";
     bookingReminderInfoWrap.innerHTML = "";
     return;
@@ -1251,6 +1268,7 @@ courseSelect.addEventListener("change", () => {
 
 reservationStatusSelect.addEventListener("change", () => {
   updateBookingReminderInfoUI();
+  updateWaitlistTimeNoteUI();
 });
 
 function updateCourseGateUI() {
@@ -1880,6 +1898,9 @@ function toEventResource(r) {
   if (r.timeChangeRequested) {
     description += `\n時間変更依頼: ${r.timeChangeNote || "あり"}`;
   }
+  if (status === "キャンセル待ち") {
+    description += `\n希望時間帯: ${r.waitlistTimeNote && r.waitlistTimeNote.trim() ? r.waitlistTimeNote.trim() : "未設定"}`;
+  }
 
   let summary = r.startTime ? `${summaryParts.join(" ")} ${r.startTime}〜` : summaryParts.join(" ");
   if (r.comboSlot) {
@@ -1895,6 +1916,11 @@ function toEventResource(r) {
     summary += "（未予約）";
   } else if (status === "抽選待") {
     summary += "（抽選待）";
+  } else if (status === "キャンセル待ち") {
+    summary += "（キャンセル待ち）";
+    if (r.waitlistTimeNote && r.waitlistTimeNote.trim()) {
+      summary += `（希望:${r.waitlistTimeNote.trim()}）`;
+    }
   }
   if (r.competition) {
     summary += "（競技）";
@@ -1902,10 +1928,10 @@ function toEventResource(r) {
 
   const pad = n => String(n).padStart(2, "0");
 
-  // 未予約の間はカレンダー上でグラファイト（グレー）色にして目立たせ、
-  // 確定（またはそれ以外のステータス）に変わったらデフォルトの色に戻す。
-  // colorId を明示的に null にすることで、PATCH時にカレンダーの既定色にリセットされる。
-  const colorId = status === "未予約" ? "8" : null;
+  // 未予約の間はカレンダー上でグラファイト（グレー）色に、キャンセル待ちの間はトマト
+  // （赤系）色にして目立たせ、確定（またはそれ以外のステータス）に変わったらデフォルトの
+  // 色に戻す。colorId を明示的に null にすることで、PATCH時にカレンダーの既定色にリセットされる。
+  const colorId = status === "未予約" ? "8" : (status === "キャンセル待ち" ? "11" : null);
 
   if (!r.startTime) {
     // スタート時間未定（未予約・抽選待などの仮予定）は終日イベントとして登録する
@@ -2067,7 +2093,7 @@ async function pushReminderEvent(reminder, existingEventId) {
 async function syncBookingReminders(reservation) {
   const existingIds = reservation.reminderEventIds || {};
   const status = reservation.status || "確定";
-  const desired = status === "確定"
+  const desired = (status === "確定" || status === "キャンセル待ち")
     ? []
     : computeBookingReminders(reservation.course, reservation.playDate, reservation.competition, reservation.courseName);
   const desiredKeys = desired.map(r => r.key);
@@ -2411,7 +2437,7 @@ async function syncFromCalendar() {
         const expectedByTitle = {};
         list.forEach(r => {
           const status = r.status || "確定";
-          if (status === "確定") return;
+          if (status === "確定" || status === "キャンセル待ち") return;
           const reminders = computeBookingReminders(r.course, r.playDate, r.competition, r.courseName);
           reminders.forEach(rem => {
             if (!expectedByTitle[rem.title]) expectedByTitle[rem.title] = [];
@@ -2658,6 +2684,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
   const registrationComplete = registrationCompleteCheckbox.checked;
   const notOwnSlot = notOwnSlotCheckbox.checked;
   const competition = competitionCheckbox.checked;
+  const waitlistTimeNote = status === "キャンセル待ち" ? document.getElementById("waitlistTimeNote").value.trim() : "";
 
   if (!gcalToken) {
     alert("Googleカレンダーに接続してから予約を追加・変更してください。");
@@ -2691,13 +2718,13 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
   if (editingId) {
     list = list.map(r => {
       if (r.id !== editingId) return r;
-      targetReservation = { ...r, course, courseName, bookingSite, status, playDate, startTime, startNine, caddieType, players, timeChangeRequested, timeChangeNote, comboSlot, registrationComplete, notOwnSlot, competition };
+      targetReservation = { ...r, course, courseName, bookingSite, status, playDate, startTime, startNine, caddieType, players, timeChangeRequested, timeChangeNote, comboSlot, registrationComplete, notOwnSlot, competition, waitlistTimeNote };
       return targetReservation;
     });
   } else {
     targetReservation = {
       id: uid(),
-      course, courseName, bookingSite, status, playDate, startTime, startNine, caddieType, players, timeChangeRequested, timeChangeNote, comboSlot, registrationComplete, notOwnSlot, competition, gcalEventId: null, reminderEventIds: {}, companionsEventId: null
+      course, courseName, bookingSite, status, playDate, startTime, startNine, caddieType, players, timeChangeRequested, timeChangeNote, comboSlot, registrationComplete, notOwnSlot, competition, waitlistTimeNote, gcalEventId: null, reminderEventIds: {}, companionsEventId: null
     };
     list.push(targetReservation);
   }
@@ -2747,6 +2774,8 @@ function resetForm() {
   setCourseNameValue("");
   bookingSiteSelect.value = "";
   reservationStatusSelect.value = "確定";
+  document.getElementById("waitlistTimeNote").value = "";
+  updateWaitlistTimeNoteUI();
   setPlayDateValue("");
   resetStartTimeToDefault();
   setStartNineValue("");
@@ -2779,6 +2808,8 @@ function startEdit(id) {
   bookingSiteSelect.value = r.bookingSite || "";
   updateGoraPasteUI();
   reservationStatusSelect.value = r.status || "確定";
+  document.getElementById("waitlistTimeNote").value = r.waitlistTimeNote || "";
+  updateWaitlistTimeNoteUI();
   setPlayDateValue(r.playDate);
   setStartTimeValue(r.startTime);
   setStartNineValue(r.startNine || "");
@@ -3089,6 +3120,10 @@ function buildScheduleLines(list) {
     const status = r.status || "確定";
     if (status === "確定" && r.startTime) {
       line += ` ${r.startTime}〜`;
+    } else if (status === "キャンセル待ち") {
+      line += r.waitlistTimeNote && r.waitlistTimeNote.trim()
+        ? ` （キャンセル待ち・希望:${r.waitlistTimeNote.trim()}）`
+        : " （キャンセル待ち）";
     } else {
       line += " （未予約）";
     }
@@ -3593,7 +3628,10 @@ function render() {
     const status = r.status || "確定";
     if (status !== "確定") {
       const statusTag = document.createElement("span");
-      statusTag.className = "status-tag" + (status === "未予約" ? " status-mikakutei" : " status-chusenmachi");
+      let statusTagClass = " status-chusenmachi";
+      if (status === "未予約") statusTagClass = " status-mikakutei";
+      else if (status === "キャンセル待ち") statusTagClass = " status-cancelwait";
+      statusTag.className = "status-tag" + statusTagClass;
       statusTag.textContent = status;
       dateLine.appendChild(statusTag);
     }
@@ -3611,6 +3649,9 @@ function render() {
     }
     let dateText = r.startTime ? `${formatDateLabel(r.playDate)} ${r.startTime}〜` : `${formatDateLabel(r.playDate)}`;
     if (r.startNine) dateText += `（${r.startNine}）`;
+    if (!r.startTime && status === "キャンセル待ち" && r.waitlistTimeNote && r.waitlistTimeNote.trim()) {
+      dateText += `（希望: ${r.waitlistTimeNote.trim()}）`;
+    }
     dateLine.appendChild(document.createTextNode(dateText));
     if (r.competition) {
       const competitionBadge = document.createElement("span");
@@ -3669,7 +3710,7 @@ function render() {
     main.appendChild(dateLine);
     main.appendChild(subLine);
 
-    if (status !== "確定") {
+    if (status !== "確定" && status !== "キャンセル待ち") {
       const reminders = computeBookingReminders(r.course, r.playDate, r.competition, r.courseName);
       if (reminders.length > 0) {
         const reminderLine = document.createElement("div");
