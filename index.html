@@ -2215,6 +2215,7 @@ function parseEventDescription(desc) {
   let registrationComplete = false;
   let notOwnSlot = false;
   let competition = false;
+  let waitlistTimeNote = "";
   lines.forEach(line => {
     if (line.startsWith("ゴルフ場: ")) {
       const val = line.replace("ゴルフ場: ", "").trim();
@@ -2226,7 +2227,10 @@ function parseEventDescription(desc) {
       bookingSite = line.replace("予約サイト: ", "").trim();
     } else if (line.startsWith("ステータス: ")) {
       const val = line.replace("ステータス: ", "").trim();
-      status = (val === "未予約" || val === "抽選待") ? val : "確定";
+      status = (val === "未予約" || val === "抽選待" || val === "キャンセル待ち") ? val : "確定";
+    } else if (line.startsWith("希望時間帯: ")) {
+      const val = line.replace("希望時間帯: ", "").trim();
+      waitlistTimeNote = val === "未設定" ? "" : val;
     } else if (line.startsWith("スタート: ")) {
       const val = line.replace("スタート: ", "").trim();
       startNine = val === "未設定" ? "" : val;
@@ -2250,7 +2254,7 @@ function parseEventDescription(desc) {
       timeChangeNote = line.replace("時間変更依頼: ", "").trim();
     }
   });
-  return { course, courseName, bookingSite, status, startNine, caddieType, players, timeChangeRequested, timeChangeNote, comboSlot, registrationComplete, notOwnSlot, competition };
+  return { course, courseName, bookingSite, status, startNine, caddieType, players, timeChangeRequested, timeChangeNote, comboSlot, registrationComplete, notOwnSlot, competition, waitlistTimeNote };
 }
 
 // Googleカレンダーを正として、ローカルの予約一覧をまるごと作り直す。
@@ -2322,6 +2326,7 @@ async function syncFromCalendar() {
         existing.registrationComplete = parsed.registrationComplete;
         existing.notOwnSlot = parsed.notOwnSlot;
         existing.competition = parsed.competition;
+        existing.waitlistTimeNote = parsed.waitlistTimeNote;
       } else {
         list.push({
           id: uid(),
@@ -2341,6 +2346,7 @@ async function syncFromCalendar() {
           registrationComplete: parsed.registrationComplete,
           notOwnSlot: parsed.notOwnSlot,
           competition: parsed.competition,
+          waitlistTimeNote: parsed.waitlistTimeNote,
           reminderEventIds: {},
           companionsEventId: null
         });
