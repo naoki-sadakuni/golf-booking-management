@@ -1233,8 +1233,9 @@ function updateBookingReminderInfoUI() {
   const playDateStr = document.getElementById("playDate").value;
   const course = getCourseValue();
   // キャンセル待ちは既に申込・順番待ち手続きが済んでいる前提のため、
-  // 「予約開始日」リマインダーの対象からは除外する。
-  if (status === "確定" || status === "キャンセル待ち" || !playDateStr) {
+  // 「予約開始日」リマインダーの対象からは除外する。「自分の予約枠ではない」場合も、
+  // 予約作業自体を別の人が行うため対象外にする。
+  if (status === "確定" || status === "キャンセル待ち" || notOwnSlotCheckbox.checked || !playDateStr) {
     bookingReminderInfoWrap.style.display = "none";
     bookingReminderInfoWrap.innerHTML = "";
     return;
@@ -2095,7 +2096,9 @@ async function pushReminderEvent(reminder, existingEventId) {
 async function syncBookingReminders(reservation) {
   const existingIds = reservation.reminderEventIds || {};
   const status = reservation.status || "確定";
-  const desired = (status === "確定" || status === "キャンセル待ち")
+  // 自分の予約枠ではない（＝予約作業自体を別の人が行う）場合も、
+  // 予約開始日リマインダーは不要なので対象外にする。
+  const desired = (status === "確定" || status === "キャンセル待ち" || reservation.notOwnSlot)
     ? []
     : computeBookingReminders(reservation.course, reservation.playDate, reservation.competition, reservation.courseName);
   const desiredKeys = desired.map(r => r.key);
@@ -2445,7 +2448,7 @@ async function syncFromCalendar() {
         const expectedByTitle = {};
         list.forEach(r => {
           const status = r.status || "確定";
-          if (status === "確定" || status === "キャンセル待ち") return;
+          if (status === "確定" || status === "キャンセル待ち" || r.notOwnSlot) return;
           const reminders = computeBookingReminders(r.course, r.playDate, r.competition, r.courseName);
           reminders.forEach(rem => {
             if (!expectedByTitle[rem.title]) expectedByTitle[rem.title] = [];
@@ -2643,6 +2646,11 @@ timeChangeCheckbox.addEventListener("change", () => {
 
 // 太平洋クラブは競技の有無で予約開始日が変わるため、チェック切替時に表示を更新する
 competitionCheckbox.addEventListener("change", () => {
+  updateBookingReminderInfoUI();
+});
+
+// 「自分の予約枠ではない」場合は予約開始日リマインダーが不要なため、チェック切替時に表示を更新する
+notOwnSlotCheckbox.addEventListener("change", () => {
   updateBookingReminderInfoUI();
 });
 
@@ -3718,7 +3726,7 @@ function render() {
     main.appendChild(dateLine);
     main.appendChild(subLine);
 
-    if (status !== "確定" && status !== "キャンセル待ち") {
+    if (status !== "確定" && status !== "キャンセル待ち" && !r.notOwnSlot) {
       const reminders = computeBookingReminders(r.course, r.playDate, r.competition, r.courseName);
       if (reminders.length > 0) {
         const reminderLine = document.createElement("div");
