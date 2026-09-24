@@ -2445,10 +2445,16 @@ async function syncFromCalendar() {
         });
 
         // タイトルごとに「どの予約のどのキーがそのタイトルを期待しているか」を集計する
+        // ※ここでの「期待」は「カレンダー上のリマインダーを孤立扱いにして削除しないための
+        // 　目印」であり、「リマインダーを新規作成すべきか」の判定ではない（新規作成は
+        // 　保存時のsyncBookingRemindersのみが行う）。そのため、キャンセル待ちや
+        // 　自分の予約枠ではない等、リマインダーを"積極的には作らない"ステータス・条件の
+        // 　予約であっても、既にカレンダー上にリマインダーが存在する場合に誤って
+        // 　削除してしまわないよう、確定以外は広く「期待している」側に含める。
         const expectedByTitle = {};
         list.forEach(r => {
           const status = r.status || "確定";
-          if (status === "確定" || status === "キャンセル待ち" || r.notOwnSlot) return;
+          if (status === "確定") return;
           const reminders = computeBookingReminders(r.course, r.playDate, r.competition, r.courseName);
           reminders.forEach(rem => {
             if (!expectedByTitle[rem.title]) expectedByTitle[rem.title] = [];
