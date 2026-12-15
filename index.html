@@ -1178,7 +1178,7 @@ function computeBookingReminders(course, playDateStr, competition, courseName) {
     const competitionSuffixY = competition ? "（競技）" : "";
     const yokohamaCourseLabel = courseName ? `（${courseName}）` : "";
     return [
-      { key: "entry", label: "抽選申込開始", allDay: false, start: entryDateTime, title: `横浜CC ${yokohamaCourseLabel}抽選申込開始（${dateLabel}プレー分）${competitionSuffixY}`, colorId: "1" }, // ラベンダー
+      { key: "entry", label: "抽選申込開始", allDay: false, start: entryDateTime, title: `横浜CC ${yokohamaCourseLabel}抽選申込開始（${dateLabel}プレー分）${competitionSuffixY}`, colorId: "5" }, // バナナ
       { key: "firstCome", label: "先着予約開始", allDay: false, start: firstComeDateTime, title: `横浜CC ${yokohamaCourseLabel}先着予約開始（${dateLabel}プレー分）${competitionSuffixY}`, colorId: "3" } // ブドウ
     ];
   }
