@@ -1178,7 +1178,7 @@ function computeBookingReminders(course, playDateStr, competition, courseName) {
     const competitionSuffixY = competition ? "（競技）" : "";
     const yokohamaCourseLabel = courseName ? `（${courseName}）` : "";
     return [
-      { key: "entry", label: "抽選申込開始", allDay: false, start: entryDateTime, title: `横浜CC ${yokohamaCourseLabel}抽選申込開始（${dateLabel}プレー分）${competitionSuffixY}`, colorId: "5" }, // バナナ
+      { key: "entry", label: "抽選申込開始", allDay: false, start: entryDateTime, title: `横浜CC ${yokohamaCourseLabel}抽選申込開始（${dateLabel}プレー分）${competitionSuffixY}`, colorId: "1" }, // ラベンダー
       { key: "firstCome", label: "先着予約開始", allDay: false, start: firstComeDateTime, title: `横浜CC ${yokohamaCourseLabel}先着予約開始（${dateLabel}プレー分）${competitionSuffixY}`, colorId: "3" } // ブドウ
     ];
   }
@@ -2273,30 +2273,46 @@ async function syncFromCalendar() {
     timeMin.setDate(timeMin.getDate() - 60);
     const timeMax = new Date();
     timeMax.setDate(timeMax.getDate() + 365);
-    const params = new URLSearchParams({
-      privateExtendedProperty: "checkmateccApp=true",
-      timeMin: timeMin.toISOString(),
-      timeMax: timeMax.toISOString(),
-      singleEvents: "true",
-      maxResults: "250"
-    });
-    const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${params}`, {
-      headers: { "Authorization": `Bearer ${gcalToken}` }
-    });
-    if (res.status === 401) {
-      gcalToken = null;
-      lastSyncFailed = false;
-      updateGcalStatusUI();
-      return;
-    }
-    if (!res.ok) {
-      lastSyncFailed = true;
-      updateGcalStatusUI();
-      return;
-    }
-    const data = await res.json();
+    // 通常の同期は「60日前〜1年後」を取得する。ただし過去に取得範囲外として
+    // ローカルから消えてしまった予約を戻すため、この端末で最初の1回だけ
+    // 3年前の1月1日から取得する（成功後にフラグを保存し、以降は通常範囲）。
+    const HISTORY_RESTORED_KEY = "checkmatecc_history_restored_v1";
+    let historyRestored = false;
+    try { historyRestored = !!localStorage.getItem(HISTORY_RESTORED_KEY); } catch (e) { historyRestored = true; }
+    const mainTimeMin = historyRestored ? timeMin : new Date(new Date().getFullYear() - 3, 0, 1);
+    const pad2 = n => String(n).padStart(2, "0");
+    const mainTimeMinStr = `${mainTimeMin.getFullYear()}-${pad2(mainTimeMin.getMonth() + 1)}-${pad2(mainTimeMin.getDate())}`;
+    const allItems = [];
+    let pageToken = null;
+    do {
+      const p = {
+        privateExtendedProperty: "checkmateccApp=true",
+        timeMin: mainTimeMin.toISOString(),
+        timeMax: timeMax.toISOString(),
+        singleEvents: "true",
+        maxResults: "250"
+      };
+      if (pageToken) p.pageToken = pageToken;
+      const res = await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events?${new URLSearchParams(p)}`, {
+        headers: { "Authorization": `Bearer ${gcalToken}` }
+      });
+      if (res.status === 401) {
+        gcalToken = null;
+        lastSyncFailed = false;
+        updateGcalStatusUI();
+        return;
+      }
+      if (!res.ok) {
+        lastSyncFailed = true;
+        updateGcalStatusUI();
+        return;
+      }
+      const data = await res.json();
+      (data.items || []).forEach(it => allItems.push(it));
+      pageToken = data.nextPageToken || null;
+    } while (pageToken);
     // 終日イベント（未予約・抽選待などスタート時間未定の仮予定）も対象に含める
-    const remoteEvents = (data.items || []).filter(ev => ev.start && (ev.start.dateTime || ev.start.date));
+    const remoteEvents = allItems.filter(ev => ev.start && (ev.start.dateTime || ev.start.date));
 
     let list = loadReservations();
     const remoteIds = new Set();
@@ -2357,7 +2373,8 @@ async function syncFromCalendar() {
     });
 
     // カレンダー側から削除された予約（取得範囲内）はローカルからも取り除く
-    list = list.filter(r => !r.gcalEventId || remoteIds.has(r.gcalEventId));
+    // ただし取得範囲より前の予約は取得対象外なので消さない。
+    list = list.filter(r => !r.gcalEventId || remoteIds.has(r.gcalEventId) || (r.playDate && r.playDate < mainTimeMinStr));
 
     // ---- 同伴者終日イベントのID紐付けを補正する ----
     // ローカルに companionsEventId の記録がない状態（別端末で作成した予約を初めて
@@ -2492,6 +2509,9 @@ async function syncFromCalendar() {
     }
 
     saveReservations(list);
+    if (!historyRestored) {
+      try { localStorage.setItem(HISTORY_RESTORED_KEY, "1"); } catch (e) {}
+    }
     render();
     lastSyncFailed = false;
     updateGcalStatusUI();
